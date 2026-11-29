@@ -110,14 +110,9 @@ namespace Mini3
             launchLock -= dt;
             if (ground != null && ground.type == ZoneType.JumpPad && launchLock <= 0f) Launch(ground);
 
-            // Move, then keep only the velocity that was not blocked by obstacles
+            // Move. Walls take away the velocity that pushes into them (OnControllerColliderHit).
             float fallSpeed = -vertical;
-            Vector3 before = transform.position;
             CollisionFlags flags = controller.Move((horizontal + Vector3.up * vertical) * dt);
-
-            Vector3 moved = (transform.position - before) / dt;
-            moved.y = 0f;
-            if (moved.sqrMagnitude < horizontal.sqrMagnitude) horizontal = moved;
             if ((flags & CollisionFlags.Above) != 0 && vertical > 0f) vertical = 0f;
 
             bool wasGrounded = IsGrounded;
@@ -169,6 +164,19 @@ namespace Mini3
             SpeedMultiplier = Grip = 1f;
             foreach (var z in zones) z.OnExit(this);
             zones.Clear();
+        }
+
+        // Called by controller.Move for each surface it touches. Hitting a wall (not the ground)
+        // removes the part of the velocity that points into it, so the character slides along
+        // the wall and a slide on ice stops at an obstacle instead of pushing into it forever.
+        void OnControllerColliderHit(ControllerColliderHit hit)
+        {
+            if (hit.normal.y > 0.7f) return; // ground or a gentle slope
+            Vector3 n = new Vector3(hit.normal.x, 0f, hit.normal.z);
+            if (n.sqrMagnitude < 0.0001f) return;
+            n.Normalize();
+            float into = Vector3.Dot(horizontal, n);
+            if (into < 0f) horizontal -= n * into;
         }
 
         // A CharacterController gets trigger messages without a Rigidbody.

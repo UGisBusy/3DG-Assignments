@@ -4,62 +4,55 @@ using UnityEngine;
 namespace Mini3
 {
     // Adapted from mini-2's EnvironmentBuilder (itself from mini-1).
-    // On Play, places objects in loops:
-    //   1. decorations around every zone: along both long sides of a lane, or in a ring
-    //      around a round zone, or along all four sides of a box zone
-    //   2. rocks and trees at random spots that keep clear of the zones, the landmarks,
+    // On Play, places rocks and trees in loops:
+    //   1. around every zone, in turn along its outline
+    //   2. at random spots that keep clear of the zones, the landmarks (the mesa),
     //      the start area and each other
     public class EnvironmentBuilder : MonoBehaviour
     {
-        [System.Serializable]
-        public class Decoration
-        {
-            public EffectZone zone;
-            [Tooltip("Used in turn around the border.")]
-            public GameObject[] prefabs;
-            public float spacing = 2f;          // metres between objects along the border
-            public float margin = 0.8f;         // distance outside the zone's edge
-            public Vector2 scale = Vector2.one; // random scale range
-            [Tooltip("Box zones: only the two long sides (a lane open at both ends).")]
-            public bool longSidesOnly;
-            [Tooltip("Round zones: leave this many degrees open behind the zone (its -forward side).")]
-            public float openingAngle;
-        }
-
         [Header("Around the zones")]
-        public Decoration[] decorations;
+        public float aroundSpacing = 3f;    // metres between objects along a zone's outline
+        public float aroundMargin = 1.2f;   // distance outside the zone's edge
+        public Vector2 aroundRockScale = new Vector2(1f, 1.8f);
+        public Vector2 aroundTreeScale = new Vector2(1.2f, 1.8f);
+        [Tooltip("Degrees left open behind the jump pad (its -forward side), as the way in.")]
+        public float padOpening = 100f;
 
         [Header("Scattered")]
         public GameObject rockPrefab;
-        public int rocks = 20;
+        public int rocks = 30;
         public Vector2 rockScale = new Vector2(1f, 2.5f);
         public float rockRadius = 0.4f;
 
         public GameObject treePrefab;
-        public int trees = 15;
+        public int trees = 25;
         public Vector2 treeScale = new Vector2(1.5f, 2.5f);
         public float treeRadius = 0.5f;
 
         [Header("Keep clear")]
-        public float halfSize = 26f;                         // scattered objects stay in [-halfSize, halfSize]
+        public float halfSize = 27f;                         // objects stay in [-halfSize, halfSize]
         public Vector2 keepClear = new Vector2(0f, -20f);    // the character's start spot (x, z)
         public float keepClearRadius = 6f;
-        [Tooltip("Scattered objects stay this far from every zone and landmark.")]
-        public float zoneMargin = 3f;
+        [Tooltip("Objects stay this far from every zone and landmark.")]
+        public float zoneMargin = 2f;
         public Collider[] landmarks;                         // e.g. the mesa
 
         System.Random rng;
         readonly List<Vector3> occupied = new List<Vector3>(); // (x, z, radius) of placed objects
         readonly List<Bounds> keepOut = new List<Bounds>();    // zones and landmarks, grown by zoneMargin
-        public int PlacedCount { get; private set; }
+        int placed;
 
         void Awake()
         {
             rng = new System.Random((int)System.DateTime.Now.Ticks);
             occupied.Add(new Vector3(keepClear.x, keepClear.y, keepClearRadius));
 
-            foreach (var zone in FindObjectsByType<EffectZone>(FindObjectsSortMode.None))
+            var zones = FindObjectsByType<EffectZone>(FindObjectsSortMode.None);
+            foreach (var zone in zones)
+            {
+                Surround(zone);
                 keepOut.Add(ZoneBounds(zone));
+            }
             if (landmarks != null)
                 foreach (var c in landmarks)
                     if (c != null) keepOut.Add(c.bounds);
@@ -70,71 +63,75 @@ namespace Mini3
                 keepOut[i] = b;
             }
 
-            if (decorations != null)
-                foreach (var d in decorations) Decorate(d);
             Scatter(rockPrefab, "Rocks", rocks, rockScale, rockRadius);
             Scatter(treePrefab, "Trees", trees, treeScale, treeRadius);
-            Debug.Log($"[Mini3] EnvironmentBuilder placed {PlacedCount} objects in loops.");
+            Debug.Log($"[Mini3] EnvironmentBuilder placed {placed} objects in loops.");
         }
 
         // ---- 1. around the zones ----
 
-        void Decorate(Decoration d)
+        // Rocks and trees in turn along the zone's outline. The speed lane stays open at both ends.
+        // The jump pad gets low rocks only (a tree could block the jump) and its back stays open.
+        void Surround(EffectZone zone)
         {
-            if (d.zone == null || d.prefabs == null || d.prefabs.Length == 0) return;
-            var parent = Group("Around " + d.zone.displayName);
-            Transform z = d.zone.transform;
+            var parent = Group("Around " + zone.displayName);
+            bool rocksOnly = zone.type == ZoneType.JumpPad;
             int n = 0;
 
-            foreach (Vector2 local in BorderPoints(d))
+            foreach (Vector2 local in Outline(zone))
             {
-                Vector3 pos = z.TransformPoint(new Vector3(local.x, 0f, local.y));
-                var prefab = d.prefabs[n % d.prefabs.Length];
-                float scale = Rand(d.scale.x, d.scale.y);
-                Place(prefab, parent, $"{prefab.name}_{n:00}", pos, Rand(0f, 360f), scale);
-                occupied.Add(new Vector3(pos.x, pos.z, 0.5f * scale));
-                n++;
+                int index = n++;
+                Vector3 pos = zone.transform.TransformPoint(new Vector3(local.x, 0f, local.y));
+                bool tree = !rocksOnly && index % 2 == 1;
+                GameObject prefab = tree ? treePrefab : rockPrefab;
+                if (prefab == null) continue;
+
+                Vector2 range = tree ? aroundTreeScale : aroundRockScale;
+                float scale = Rand(range.x, range.y);
+                float radius = (tree ? treeRadius : rockRadius) * scale;
+                if (!IsFree(pos, radius, false)) continue; // e.g. the outline of another zone is close
+
+                Place(prefab, parent, $"{prefab.name}_{index:00}", pos, Rand(0f, 360f), scale);
+                occupied.Add(new Vector3(pos.x, pos.z, radius));
             }
         }
 
-        // Points in the zone's local XZ plane, `spacing` apart along its outline.
-        IEnumerable<Vector2> BorderPoints(Decoration d)
+        // Points in the zone's local XZ plane, about `aroundSpacing` apart along its outline.
+        IEnumerable<Vector2> Outline(EffectZone zone)
         {
-            EffectZone zone = d.zone;
             if (zone.shape == ZoneShape.Round)
             {
-                float r = zone.size.x * 0.5f + d.margin;
-                int count = Mathf.Max(3, Mathf.RoundToInt(2f * Mathf.PI * r / d.spacing));
+                float r = zone.size.x * 0.5f + aroundMargin;
+                int count = Mathf.Max(6, Mathf.RoundToInt(2f * Mathf.PI * r / aroundSpacing));
+                float opening = zone.type == ZoneType.JumpPad ? padOpening : 0f;
                 for (int i = 0; i < count; i++)
                 {
-                    float a = i * 2f * Mathf.PI / count; // 0 = in front of the zone
-                    float fromBack = Mathf.Abs(Mathf.DeltaAngle(a * Mathf.Rad2Deg, 180f));
-                    if (fromBack < d.openingAngle * 0.5f) continue;
-                    yield return new Vector2(Mathf.Sin(a), Mathf.Cos(a)) * r;
+                    float a = i * 360f / count; // 0 = in front of the zone
+                    if (Mathf.Abs(Mathf.DeltaAngle(a, 180f)) < opening * 0.5f) continue;
+                    yield return new Vector2(Mathf.Sin(a * Mathf.Deg2Rad), Mathf.Cos(a * Mathf.Deg2Rad)) * r;
                 }
                 yield break;
             }
 
-            float hx = zone.size.x * 0.5f + d.margin;
-            float hz = zone.size.y * 0.5f + d.margin;
-            // the two long sides (along local z), then the two short ones
-            foreach (var p in Line(new Vector2(-hx, -hz), new Vector2(-hx, hz), d.spacing)) yield return p;
-            foreach (var p in Line(new Vector2(hx, -hz), new Vector2(hx, hz), d.spacing)) yield return p;
-            if (d.longSidesOnly) yield break;
-            // the corners were placed by the long sides
-            foreach (var p in Line(new Vector2(-hx, hz), new Vector2(hx, hz), d.spacing, false, false)) yield return p;
-            foreach (var p in Line(new Vector2(-hx, -hz), new Vector2(hx, -hz), d.spacing, false, false)) yield return p;
+            float hx = zone.size.x * 0.5f + aroundMargin;
+            float hz = zone.size.y * 0.5f + aroundMargin;
+            // the two long sides (along local z) with their corners, then the two ends without corners
+            foreach (var p in Line(new Vector2(-hx, -hz), new Vector2(-hx, hz), true)) yield return p;
+            foreach (var p in Line(new Vector2(hx, -hz), new Vector2(hx, hz), true)) yield return p;
+            if (zone.type == ZoneType.SpeedUp) yield break; // the lane is open at both ends
+            foreach (var p in Line(new Vector2(-hx, hz), new Vector2(hx, hz), false)) yield return p;
+            foreach (var p in Line(new Vector2(-hx, -hz), new Vector2(hx, -hz), false)) yield return p;
         }
 
-        // Evenly spaced points from a to b (about `spacing` apart), with or without the two end points.
-        static IEnumerable<Vector2> Line(Vector2 a, Vector2 b, float spacing, bool withStart = true, bool withEnd = true)
+        // Evenly spaced points from a to b, with or without the two end points.
+        IEnumerable<Vector2> Line(Vector2 a, Vector2 b, bool withEnds)
         {
-            int segments = Mathf.Max(1, Mathf.RoundToInt(Vector2.Distance(a, b) / spacing));
-            for (int i = withStart ? 0 : 1; i <= (withEnd ? segments : segments - 1); i++)
+            int segments = Mathf.Max(1, Mathf.RoundToInt(Vector2.Distance(a, b) / aroundSpacing));
+            for (int i = withEnds ? 0 : 1; i <= (withEnds ? segments : segments - 1); i++)
                 yield return Vector2.Lerp(a, b, (float)i / segments);
         }
 
-        // ---- 2. scattered rocks and trees ----
+        // ---- 2. scattered ----
 
         void Scatter(GameObject prefab, string groupName, int count, Vector2 scaleRange, float radius)
         {
@@ -163,13 +160,14 @@ namespace Mini3
             return false;
         }
 
-        bool IsFree(Vector3 pos, float radius)
+        bool IsFree(Vector3 pos, float radius, bool checkZones = true)
         {
             foreach (var o in occupied)
             {
                 float dx = pos.x - o.x, dz = pos.z - o.y;
                 if (dx * dx + dz * dz < (radius + o.z) * (radius + o.z)) return false;
             }
+            if (!checkZones) return true;
             foreach (var b in keepOut)
             {
                 // distance from the point to the box on the XZ plane
@@ -180,11 +178,9 @@ namespace Mini3
             return true;
         }
 
-        // ---- helpers ----
-
+        // Footprint of a zone on the ground, as a world-space box (the zone may be rotated).
         static Bounds ZoneBounds(EffectZone zone)
         {
-            // corners of the footprint in world space (the zone may be rotated)
             Transform t = zone.transform;
             Vector2 h = zone.size * 0.5f;
             var b = new Bounds(t.position, Vector3.zero);
@@ -194,7 +190,7 @@ namespace Mini3
             return b;
         }
 
-        GameObject Place(GameObject prefab, Transform parent, string name, Vector3 pos, float yaw, float scale)
+        void Place(GameObject prefab, Transform parent, string name, Vector3 pos, float yaw, float scale)
         {
             var go = Instantiate(prefab, parent);
             go.name = name;
@@ -203,8 +199,7 @@ namespace Mini3
                 new Vector3(pos.x, p.localPosition.y * scale, pos.z),
                 Quaternion.Euler(0f, yaw, 0f) * p.localRotation);
             go.transform.localScale = p.localScale * scale;
-            PlacedCount++;
-            return go;
+            placed++;
         }
 
         float Rand(float min, float max)

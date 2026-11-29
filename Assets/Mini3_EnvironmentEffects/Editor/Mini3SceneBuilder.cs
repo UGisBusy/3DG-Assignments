@@ -8,9 +8,9 @@ using UnityEngine.Rendering.Universal;
 
 namespace Mini3.EditorTools
 {
-    // Builds Mini3_EnvironmentEffects.unity: the materials, three small prefabs, the character,
-    // the four zones with their particle systems, the mesa, camera, light and HUD.
-    // Rocks, trees and the objects around the zones are placed at runtime by EnvironmentBuilder.
+    // Builds Mini3_EnvironmentEffects.unity: the materials, the character, the four zones
+    // with their particle systems, the mesa, camera, light and HUD.
+    // Rocks and trees are scattered at runtime by EnvironmentBuilder.
     //
     // Menu: 3DG > Mini-3 > Rebuild Scene. It replaces the scene, so hand edits to it are lost.
     // Command line: Unity -batchmode -quit -projectPath . -executeMethod Mini3.EditorTools.Mini3SceneBuilder.Build
@@ -19,13 +19,10 @@ namespace Mini3.EditorTools
         const string Root = "Assets/Mini3_EnvironmentEffects";
         const string ScenePath = Root + "/Mini3_EnvironmentEffects.unity";
         const string MatDir = Root + "/Materials";
-        const string PrefabDir = Root + "/Prefabs";
 
         // reused from mini-1, mini-2 and assignment 1
         const string RockPrefab = "Assets/Mini1_HierarchicalCrane/Prefabs/Rock/Rock.prefab";
         const string TreePrefab = "Assets/Mini1_HierarchicalCrane/Prefabs/Tree/Tree.prefab";
-        const string PostBlackPrefab = "Assets/Mini1_HierarchicalCrane/Prefabs/Fence/Post_00.prefab";
-        const string PostYellowPrefab = "Assets/Mini1_HierarchicalCrane/Prefabs/Fence/Post_1.prefab";
         const string BodyMat = "Assets/Mini2_AStarPathfinding/Materials/CharacterBody.mat";
         const string LimbMat = "Assets/Mini2_AStarPathfinding/Materials/CharacterLimb.mat";
         const string VisorMat = "Assets/Mini2_AStarPathfinding/Materials/CharacterVisor.mat";
@@ -55,7 +52,7 @@ namespace Mini3.EditorTools
         static void RebuildFromMenu()
         {
             if (!EditorUtility.DisplayDialog("Rebuild mini-3 scene",
-                    $"This replaces {ScenePath} and its generated materials and prefabs.", "Rebuild", "Cancel"))
+                    $"This replaces {ScenePath} and its generated materials.", "Rebuild", "Cancel"))
                 return;
             if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
             Build();
@@ -64,7 +61,6 @@ namespace Mini3.EditorTools
         public static void Build()
         {
             EnsureFolder(MatDir);
-            EnsureFolder(PrefabDir);
             font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
             particleAdd = ParticleMaterial("ParticleAdditive", true);
             particleAlpha = ParticleMaterial("ParticleAlpha", false);
@@ -84,13 +80,13 @@ namespace Mini3.EditorTools
             player.cameraTransform = cam.transform;
 
             var zones = new GameObject("Zones").transform;
-            var lane = BuildBoostLane(zones);
-            var mud = BuildMudPit(zones);
-            var pad = BuildJumpPad(zones);
-            var ice = BuildIceRink(zones);
+            BuildBoostLane(zones);
+            BuildMudPit(zones);
+            BuildJumpPad(zones);
+            BuildIceRink(zones);
             var mesa = BuildMesa();
 
-            BuildEnvironment(lane, mud, pad, ice, mesa);
+            BuildEnvironment(mesa);
 
             var hud = new GameObject("HUD").AddComponent<StatusHud>();
             hud.player = player;
@@ -512,92 +508,13 @@ namespace Mini3.EditorTools
 
         // ---------------------------------------------------------------- environment
 
-        static void BuildEnvironment(EffectZone lane, EffectZone mud, EffectZone pad, EffectZone ice, BoxCollider mesa)
+        static void BuildEnvironment(BoxCollider mesa)
         {
-            var rock = AssetDatabase.LoadAssetAtPath<GameObject>(RockPrefab);
-            var tree = AssetDatabase.LoadAssetAtPath<GameObject>(TreePrefab);
-
             var env = new GameObject("Environment").AddComponent<EnvironmentBuilder>();
-            env.decorations = new[]
-            {
-                new EnvironmentBuilder.Decoration
-                {
-                    zone = lane, spacing = 2f, margin = 0.5f, scale = new Vector2(1f, 1.3f), longSidesOnly = true,
-                    prefabs = new[] { AssetDatabase.LoadAssetAtPath<GameObject>(PostBlackPrefab), AssetDatabase.LoadAssetAtPath<GameObject>(PostYellowPrefab) },
-                },
-                new EnvironmentBuilder.Decoration
-                {
-                    zone = mud, spacing = 2f, margin = 0.8f, scale = new Vector2(1f, 1.6f),
-                    prefabs = new[] { rock, ReedsPrefab() },
-                },
-                new EnvironmentBuilder.Decoration
-                {
-                    zone = pad, spacing = 1.6f, margin = 0.9f, scale = new Vector2(1f, 1f), openingAngle = 100f,
-                    prefabs = new[] { GlowPillarPrefab() },
-                },
-                new EnvironmentBuilder.Decoration
-                {
-                    zone = ice, spacing = 2.4f, margin = 0.9f, scale = new Vector2(0.8f, 1.3f),
-                    prefabs = new[] { IceCrystalPrefab() },
-                },
-            };
-            env.rockPrefab = rock;
-            env.treePrefab = tree;
+            env.rockPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(RockPrefab);
+            env.treePrefab = AssetDatabase.LoadAssetAtPath<GameObject>(TreePrefab);
             env.keepClear = new Vector2(StartPos.x, StartPos.z);
             env.landmarks = new Collider[] { mesa };
-        }
-
-        // ---------------------------------------------------------------- generated prefabs
-
-        static GameObject GlowPillarPrefab()
-        {
-            var root = new GameObject("GlowPillar");
-            var metal = Lit("PadMetal", new Color(0.12f, 0.12f, 0.14f), 0.8f, default, 0.6f);
-            Shape(PrimitiveType.Cylinder, "Base", root.transform, new Vector3(0f, 0.1f, 0f), new Vector3(0.4f, 0.1f, 0.4f), metal);
-            Shape(PrimitiveType.Cylinder, "Pole", root.transform, new Vector3(0f, 0.7f, 0f), new Vector3(0.16f, 0.6f, 0.16f), metal);
-            Shape(PrimitiveType.Sphere, "Bulb", root.transform, new Vector3(0f, 1.4f, 0f), Vector3.one * 0.32f,
-                Lit("PillarGlow", new Color(1f, 0.6f, 0.2f), 0.5f, new Color(1.5f, 0.6f, 0.15f)), false);
-            return SavePrefab(root);
-        }
-
-        static GameObject IceCrystalPrefab()
-        {
-            var root = new GameObject("IceCrystal");
-            var mat = Lit("Crystal", new Color(0.6f, 0.85f, 1f), 0.95f, new Color(0.08f, 0.25f, 0.45f));
-            var a = Shape(PrimitiveType.Cube, "Shard_0", root.transform, new Vector3(0f, 0.5f, 0f), new Vector3(0.35f, 1.2f, 0.35f), mat);
-            a.transform.localRotation = Quaternion.Euler(0f, 45f, 8f);
-            var b = Shape(PrimitiveType.Cube, "Shard_1", root.transform, new Vector3(0.25f, 0.3f, 0.1f), new Vector3(0.25f, 0.8f, 0.25f), mat, false);
-            b.transform.localRotation = Quaternion.Euler(20f, 10f, -25f);
-            var c = Shape(PrimitiveType.Cube, "Shard_2", root.transform, new Vector3(-0.2f, 0.25f, -0.1f), new Vector3(0.22f, 0.6f, 0.22f), mat, false);
-            c.transform.localRotation = Quaternion.Euler(-15f, 30f, 30f);
-            return SavePrefab(root);
-        }
-
-        // No colliders: the character walks through reeds.
-        static GameObject ReedsPrefab()
-        {
-            var root = new GameObject("Reeds");
-            var stem = Lit("Reed", new Color(0.36f, 0.46f, 0.16f), 0.2f);
-            var tip = Lit("ReedTip", new Color(0.35f, 0.22f, 0.1f), 0.2f);
-            var rng = new System.Random(7);
-            for (int i = 0; i < 7; i++)
-            {
-                float a = i * 2.4f, d = 0.1f + 0.25f * (float)rng.NextDouble();
-                float h = 0.6f + 0.5f * (float)rng.NextDouble();
-                var p = Empty($"Stem_{i}", root.transform, new Vector3(Mathf.Cos(a) * d, 0f, Mathf.Sin(a) * d));
-                p.localRotation = Quaternion.Euler((float)rng.NextDouble() * 16f - 8f, 0f, (float)rng.NextDouble() * 16f - 8f);
-                Shape(PrimitiveType.Cylinder, "Stem", p, new Vector3(0f, h * 0.5f, 0f), new Vector3(0.04f, h * 0.5f, 0.04f), stem, false);
-                if (i % 2 == 0)
-                    Shape(PrimitiveType.Capsule, "Tip", p, new Vector3(0f, h, 0f), new Vector3(0.08f, 0.1f, 0.08f), tip, false);
-            }
-            return SavePrefab(root);
-        }
-
-        static GameObject SavePrefab(GameObject root)
-        {
-            var prefab = PrefabUtility.SaveAsPrefabAsset(root, $"{PrefabDir}/{root.name}.prefab");
-            Object.DestroyImmediate(root);
-            return prefab;
         }
 
         // ---------------------------------------------------------------- particles

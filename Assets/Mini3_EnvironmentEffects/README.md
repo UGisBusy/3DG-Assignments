@@ -2,12 +2,14 @@
 
 Walk a primitive character around a park with four special places. Each one changes how it moves:
 
-| Place | Effect | Objects around it |
-| --- | --- | --- |
-| **Speed Boost** lane | walking speed x2.5 (3.5 → 8.75 m/s), the character leans into a run, light streaks trail behind it, the camera widens its view | 26 black / yellow posts along both sides |
-| **Mud Pit** | walking speed x0.35 (→ 1.2 m/s), the character sinks 0.22 m and lifts its knees high, mud sprays from its feet | ring of rocks and reeds |
-| **Jump Pad** | launches the character 6 m into the air and 5 m/s forward, onto the mesa next to it | ring of glowing pillars, open at the back |
-| **Ice Rink** | grip 12 %, so it speeds up and stops slowly and slides; arms go out for balance | ice crystals along all four sides |
+| Place | Effect |
+| --- | --- |
+| **Speed Boost** lane | walking speed x2.5 (3.5 → 8.75 m/s), the character leans into a run, light streaks trail behind it, the camera widens its view |
+| **Mud Pit** | walking speed x0.35 (→ 1.2 m/s), the character sinks 0.22 m and lifts its knees high, mud sprays from its feet |
+| **Jump Pad** | launches the character 6 m into the air and 5 m/s forward, onto the mesa next to it |
+| **Ice Rink** | grip 12 %, so it speeds up and stops slowly and slides; arms go out for balance |
+
+Each place is surrounded by a loop of rocks and trees, and more are scattered around the park.
 
 Entering a place plays a particle burst and a sound. Landing from a jump or fall puffs dust and plays a thud.
 
@@ -37,8 +39,8 @@ Select a zone in the Hierarchy to see its footprint (and the launch direction of
 | `FollowCamera` | Third-person orbit camera with smoothing. Field of view widens from 55° to 70° with the speed multiplier. | Main Camera |
 | `StatusHud` | The top-left panel. | HUD |
 | `ZoneLabel` | Floating name above a zone that turns to face the camera. | each zone's Label |
-| `EnvironmentBuilder` | On Play, places objects in loops: decorations around each zone (along a lane's long sides, in a ring around a round zone, or along all sides of a box zone), and rocks and trees at random spots that keep clear of the zones, the mesa, the start and each other. | Environment |
-| `Mini3SceneBuilder` (editor) | Builds this scene, its materials and the three small prefabs (`GlowPillar`, `IceCrystal`, `Reeds`). Menu **3DG > Mini-3 > Rebuild Scene**. It replaces the scene, so hand edits are lost. | – |
+| `EnvironmentBuilder` | On Play, places rocks and trees in loops. (1) Around every zone: rocks and trees in turn, 3 m apart along its outline, 1.2 m outside its edge. The speed lane is left open at both ends; the jump pad gets low rocks only (a tree could block the jump) with its back left open as the way in. (2) 30 rocks and 25 trees at random spots that do not overlap anything already placed, stay 2 m from every zone and the mesa, and 6 m from the start. | Environment |
+| `Mini3SceneBuilder` (editor) | Builds this scene and its materials. Menu **3DG > Mini-3 > Rebuild Scene**. It replaces the scene, so hand edits are lost. | – |
 
 ## How the effects work
 
@@ -90,13 +92,13 @@ Character                 CharacterController, PlayerController, CharacterAnimat
 - **Walking speed changes drastically at some locations:** Speed Boost x2.5, Mud Pit x0.35, Ice Rink (grip 12 %, slides).
 - **At least three places:** four (Speed Boost, Mud Pit, Jump Pad, Ice Rink).
 - **One place makes the character jump into the air:** Jump Pad, 6 m up onto the mesa.
-- **Objects around the three locations:** posts, rocks + reeds, glowing pillars, ice crystals (placed in loops by `EnvironmentBuilder`).
+- **Objects around the locations:** `EnvironmentBuilder` puts a loop of rocks and trees along the outline of every zone (about 20 along the lane, 12 around the mud pit, 5 rocks around the jump pad, 14 around the ice rink).
 - **Smooth animation:** every speed / pose change is blended (see above); the character never teleports except with R.
-- **At least 50 objects, placed in loops:** about 100 (see the Console on Play: `[Mini3] EnvironmentBuilder placed N objects in loops`).
+- **At least 50 objects, placed in loops:** about 105 (see the Console on Play: `[Mini3] EnvironmentBuilder placed N objects in loops`).
 
 ## New vs reused
 
-- **New for this exercise:** `EffectZone`, `PlayerController`, `CharacterAnimator` (walk cycle from mini-2, everything else new), `PlayerEffects`, `FollowCamera`, `StatusHud`, `ZoneLabel`, `Mini3SceneBuilder`, the four zones with their particle systems and lights, the mesa, the `GlowPillar` / `IceCrystal` / `Reeds` prefabs, all materials in `Materials/`, and the landing sound (`Audio/land_thud.wav`, from `Tools/generate_mini3_sfx.py`).
-- **Reused from mini-2:** the character's shape and materials (kept at `Assets/Mini2_AStarPathfinding/Materials/`), the walk-cycle idea in `CharacterAnimator`, `EnvironmentBuilder` (changed: decorations around zones, keep-out boxes instead of the grid check), `OpenMini3SceneOnLoad`.
-- **Reused from mini-1:** Rock, Tree and fence post prefabs with their materials (kept at `Assets/Mini1_HierarchicalCrane/`).
+- **New for this exercise:** `EffectZone`, `PlayerController`, `CharacterAnimator` (walk cycle from mini-2, everything else new), `PlayerEffects`, `FollowCamera`, `StatusHud`, `ZoneLabel`, `Mini3SceneBuilder`, the four zones with their particle systems and lights, the mesa, all materials in `Materials/`, and the landing sound (`Audio/land_thud.wav`, from `Tools/generate_mini3_sfx.py`).
+- **Reused from mini-2:** the character's shape and materials (kept at `Assets/Mini2_AStarPathfinding/Materials/`), the walk-cycle idea in `CharacterAnimator`, `EnvironmentBuilder` (changed: loops of rocks and trees along each zone's outline, keep-out boxes around the zones and the mesa instead of the grid check, no walls), `OpenMini3SceneOnLoad` (changed: on a fresh project it waits until Unity has finished importing, so the scene also opens the very first time).
+- **Reused from mini-1:** Rock and Tree prefabs with their materials (kept at `Assets/Mini1_HierarchicalCrane/`).
 - **Reused from assignment 1:** three sound effects in `Assets/Resources/Audio/SFX/` (`platform_enter_01`, `platform_exit_01`, `throw_01`), played at different pitches for each zone.
